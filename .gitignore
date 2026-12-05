@@ -1,0 +1,7 @@
+build/
+build-test/
+build-*.log
+/ui.png
+deps/*
+!deps/JUCE
+.DS_Store
