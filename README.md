@@ -43,6 +43,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
+The FET compressor comes from [KobDSP](https://github.com/kevinoneill571-ux/KobDSP), a header-only DSP library shared by these plug-ins. CMake uses a `KobDSP` checkout next to this folder if there is one (or `-DKOBDSP_DIR=/path/to/KobDSP`), and otherwise downloads it.
+
 The build copies the AU and VST3 into `~/Library/Audio/Plug-Ins/`. The build targets Apple Silicon (`arm64`) by default. For an Intel or universal build, pass `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.
 
 ### DSP tests

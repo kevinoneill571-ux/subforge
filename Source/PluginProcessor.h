@@ -38,7 +38,7 @@ public:
 
     // Metering (read by the editor)
     sf::BandDynamics subDyn, lowDyn;
-    sf::FetCompressor fet;
+    kobdsp::FetCompressor fet;
     std::atomic<float> outPeak { 0.0f }, inPeak { 0.0f };
 
     // Analyzer FIFO: mono input + mono output, single producer / single consumer

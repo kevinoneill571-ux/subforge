@@ -287,7 +287,7 @@ void SubForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     // ---- FET stage
     const bool fetOn = p ("fetOn") > 0.5f;
     const bool fetFull = (int) p ("fetTarget") == 1;
-    sf::FetParams fp;
+    kobdsp::FetParams fp;
     fp.inputDb = p ("fetInput");
     fp.outputDb = p ("fetOutput");
     fp.attackKnob = p ("fetAttack");

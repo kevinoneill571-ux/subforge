@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_dsp/juce_dsp.h>
+#include <kobdsp/FetCompressor.h>
 #include <atomic>
 #include <cmath>
 
@@ -190,115 +191,6 @@ private:
 };
 
 //==============================================================================
-// 1176-style FET compressor model.
-//  - Fixed threshold: drive it with Input, make up with Output
-//  - Attack 800us..20us, release 1.1s..50ms (knobs 1..7, 7 = fastest, like the hardware)
-//  - Ratios 4/8/12/20 and "All buttons" (over-compression + extra grit)
-//  - Program-dependent release, FET/class-A colouration that grows with gain reduction
-struct FetParams
-{
-    float inputDb = 0.0f, outputDb = 0.0f;
-    float attackKnob = 3.0f, releaseKnob = 5.0f;
-    int ratioMode = 0; // 0:4 1:8 2:12 3:20 4:All
-    float mix = 1.0f;
-};
-
-class FetCompressor
-{
-public:
-    void prepare (double sampleRate)
-    {
-        sr = sampleRate;
-        dcCoef = 1.0f - (float) (juce::MathConstants<double>::twoPi * 8.0 / sr);
-        reset();
-    }
-
-    void reset()
-    {
-        gDb = 0.0f;
-        dcX[0] = dcX[1] = dcY[0] = dcY[1] = 0.0f;
-        meterDb.store (0.0f);
-    }
-
-    void process (float* l, float* r, int n, const FetParams& p) noexcept
-    {
-        static constexpr float thr[]   = { -20.0f, -17.0f, -15.0f, -13.0f, -17.0f };
-        static constexpr float ratio[] = {   4.0f,   8.0f,  12.0f,  20.0f,  20.0f };
-        static constexpr float knee[]  = {  10.0f,   8.0f,   6.0f,   4.0f,   6.0f };
-
-        const int m = juce::jlimit (0, 4, p.ratioMode);
-        const bool allButtons = (m == 4);
-        const float T = thr[m], R = ratio[m], W = knee[m];
-        const float slope = 1.0f / R - 1.0f;
-
-        const float attackSec  = 800.0e-6f * std::pow (20.0f / 800.0f, (juce::jlimit (1.0f, 7.0f, p.attackKnob) - 1.0f) / 6.0f);
-        const float releaseSec = 1.1f * std::pow (0.05f / 1.1f, (juce::jlimit (1.0f, 7.0f, p.releaseKnob) - 1.0f) / 6.0f);
-        const float aA = timeCoef (attackSec * 1000.0f * (allButtons ? 1.4f : 1.0f), sr);
-
-        const float inG = dbToGain (p.inputDb);
-        const float outG = dbToGain (p.outputDb);
-        const float mix = juce::jlimit (0.0f, 1.0f, p.mix);
-
-        float meter = 0.0f;
-        float* chans[2] = { l, r };
-
-        for (int i = 0; i < n; ++i)
-        {
-            const float dryL = l[i];
-            const float dryR = r != nullptr ? r[i] : 0.0f;
-
-            const float xl = dryL * inG;
-            const float xr = dryR * inG;
-            const float det = std::max (std::abs (xl), std::abs (xr));
-            const float x = gainToDb (det);
-
-            // Static curve
-            const float d = x - T;
-            float target = 0.0f;
-            if (2.0f * d > W)        target = slope * d;
-            else if (2.0f * d > -W)  { const float k = d + W * 0.5f; target = slope * k * k / (2.0f * W); }
-            if (allButtons && d > 0.0f) target -= 0.15f * d;           // over-compression dip
-            target = std::max (target, -40.0f);
-
-            // Ballistics with program-dependent release: deeper GR recovers more slowly
-            if (target < gDb)
-                gDb = target + aA * (gDb - target);
-            else
-            {
-                const float relMs = releaseSec * 1000.0f * (1.0f + std::min (1.0f, -gDb / 15.0f) * 1.5f);
-                const float aR = timeCoef (relMs, sr);
-                gDb = target + aR * (gDb - target);
-            }
-            meter = std::min (meter, gDb);
-
-            const float g = dbToGain (gDb);
-            const float grAmt = juce::jlimit (0.0f, 1.0f, -gDb / 20.0f);
-            const float even = 0.03f + 0.22f * grAmt + (allButtons ? 0.25f : 0.0f);
-            const float drive = 1.0f + 0.3f * grAmt + (allButtons ? 0.4f : 0.0f);
-
-            float y[2] = { xl * g, xr * g };
-            for (int c = 0; c < 2; ++c)
-            {
-                if (chans[c] == nullptr) continue;
-                float s = y[c];
-                s = s + even * s * s;                                    // FET even-order asymmetry
-                s = 1.4f * std::tanh (s * drive / 1.4f) / drive * (1.0f + 0.15f * grAmt); // output stage
-                // DC blocker (the asymmetry adds DC)
-                const float o = s - dcX[c] + dcCoef * dcY[c];
-                dcX[c] = s; dcY[c] = o;
-                const float dry = c == 0 ? dryL : dryR;
-                chans[c][i] = dry + mix * (o * outG - dry);
-            }
-        }
-        meterDb.store (meter);
-    }
-
-    std::atomic<float> meterDb { 0.0f };
-
-private:
-    double sr = 44100.0;
-    float gDb = 0.0f;
-    float dcCoef = 0.999f;
-    float dcX[2] {}, dcY[2] {};
-};
+// The 1176-style FET compressor (kobdsp::FetCompressor / kobdsp::FetParams) comes from
+// KobDSP, the shared DSP library: <kobdsp/FetCompressor.h>.
 } // namespace sf
